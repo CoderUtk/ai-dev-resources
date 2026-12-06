@@ -18,6 +18,14 @@ Edit [AI_Resource_Matrix.md](AI_Resource_Matrix.md) — it is the single source 
 
 You don't need to add a star badge. On push, CI attaches one, and rebuilds the site.
 
+To attach a note to an entry — a caveat, a licence warning, why it has no badge — put an HTML comment after it:
+
+```markdown
+[Some Tool](https://github.com/owner/repo) <!-- note: needs a burner account; the README says so -->
+```
+
+GitHub hides HTML comments, so the table reads the same there. On the site the entry grows a small **i** button that shows the note on hover, or on tap. Keep notes free of `|` and `<br>`, which would break the table cell.
+
 ## Automation
 
 [`.github/workflows/matrix.yml`](.github/workflows/matrix.yml) runs on every push that touches the matrix, weekly on Mondays, and on demand:

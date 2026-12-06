@@ -138,15 +138,62 @@ a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 img.badge { vertical-align: middle; margin-left: 6px; height: 18px; }
 .empty { color: var(--muted); }
+
+/* Note button: small enough not to crowd the link, big enough to tap. */
+.note-btn {
+  appearance: none; border: 1px solid var(--border); background: var(--head-bg);
+  color: var(--muted); font: 600 10px/1 var(--mono, inherit); font-family: inherit;
+  width: 16px; height: 16px; border-radius: 50%; padding: 0; cursor: pointer;
+  vertical-align: 2px; margin-left: 5px; position: relative;
+}
+/* Touch targets need ~44px; grow it invisibly rather than visually. */
+.note-btn::after { content: ""; position: absolute; inset: -14px; }
+.note-btn:hover, .note-btn[aria-expanded="true"] { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+.note-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* One shared tooltip, positioned with fixed coords so the scrolling table can't clip it. */
+#note-pop {
+  position: fixed; z-index: 10; max-width: min(280px, calc(100vw - 24px));
+  background: var(--head-bg); color: var(--fg); border: 1px solid var(--border);
+  border-radius: 6px; padding: 8px 10px; font-size: 13px; line-height: 1.45;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+}
+#note-pop[hidden] { display: none; }
+
 @media (max-width: 700px) {
   th[scope="row"] { min-width: 170px; }
   header { padding: 20px 16px 12px; }
 }
 `;
 
+/**
+ * A per-entry note, written in the Markdown as `<!-- note: why this matters -->`.
+ * HTML comments are invisible on github.com, so the table reads the same there,
+ * and the badge script's link regex never sees them.
+ */
+const NOTE_RE = /<!--\s*note:\s*([\s\S]*?)-->/i;
+
+/** One entry -> its note text (or null) and the entry with the note removed. */
+function splitNote(entry) {
+  const m = entry.match(NOTE_RE);
+  if (!m) return { body: entry, note: null };
+  return { body: entry.replace(NOTE_RE, "").trim(), note: m[1].trim() };
+}
+
+function renderEntry(entry) {
+  const { body, note } = splitNote(entry);
+  if (!note) return inline(body);
+  // The tooltip itself is a single shared element; the button only carries the text.
+  return (
+    inline(body) +
+    ` <button class="note-btn" type="button" aria-expanded="false"` +
+    ` aria-label="Note" data-note="${escapeHtml(note)}">i</button>`
+  );
+}
+
 function renderCell(entries) {
   if (!entries.length) return '<span class="empty">—</span>';
-  return `<ul class="stack">${entries.map((e) => `<li>${inline(e)}</li>`).join("")}</ul>`;
+  return `<ul class="stack">${entries.map((e) => `<li>${renderEntry(e)}</li>`).join("")}</ul>`;
 }
 
 function renderPage({ headers, rows, title, intro }) {
@@ -191,6 +238,65 @@ ${body}
     </tbody>
   </table>
 </div>
+<div id="note-pop" role="tooltip" hidden></div>
+<script>
+(function () {
+  var pop = document.getElementById("note-pop");
+  var open = null;
+  var byHover = false;
+
+  function place(btn) {
+    var r = btn.getBoundingClientRect();
+    pop.hidden = false;
+    var w = pop.offsetWidth, h = pop.offsetHeight, pad = 8;
+    var left = Math.min(Math.max(pad, r.left - 4), window.innerWidth - w - pad);
+    // Below the button, unless that would run off the bottom.
+    var top = r.bottom + 6;
+    if (top + h > window.innerHeight - pad) top = Math.max(pad, r.top - h - 6);
+    pop.style.left = left + "px";
+    pop.style.top = top + "px";
+  }
+
+  function show(btn) {
+    if (open === btn) return;
+    hide();
+    pop.textContent = btn.dataset.note;
+    btn.setAttribute("aria-expanded", "true");
+    open = btn;
+    place(btn);
+  }
+
+  function hide() {
+    if (open) open.setAttribute("aria-expanded", "false");
+    open = null;
+    pop.hidden = true;
+  }
+
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest(".note-btn");
+    if (!btn) return hide();
+    e.preventDefault();
+    // A mouse has already opened this on hover, so a click must not toggle it
+    // shut. Only a tap, which never hovered, toggles.
+    if (open === btn && byHover) return;
+    if (open === btn) hide();
+    else { show(btn); byHover = false; }
+  });
+
+  // Hover is a desktop extra; on touch the tap above does the work.
+  document.addEventListener("pointerover", function (e) {
+    if (e.pointerType !== "mouse") return;
+    var btn = e.target.closest(".note-btn");
+    if (btn) { show(btn); byHover = true; }
+    else if (open && byHover && !pop.contains(e.target)) hide();
+  });
+
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") hide(); });
+  window.addEventListener("resize", hide);
+  // The table scrolls inside its own box, so reposition rather than follow stale coords.
+  document.addEventListener("scroll", hide, true);
+})();
+</script>
 </body>
 </html>
 `;
